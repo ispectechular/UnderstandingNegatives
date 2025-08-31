@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Negatives Visualizer • Chips Only</title>
+  <style>
+    :root{
+      --bg:#fff; --ink:#1f2937; --muted:#6b7280;
+      /* Jesse palette */
+      --blue:#5A94B1; /* positive */
+      --blue-700:#4A7A92; --blue-100:#C2D6E1;
+      --red:#c2410c;     /* negative */
+      --card:#ffffff; --border:#e5e7eb;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif}
+    .wrap{max-width:900px;margin:0 auto;padding:16px}
+    h1{font-size:22px;margin:4px 0 12px 0;font-weight:800}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px}
+    .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    input[type=text]{padding:10px 12px;border:1px solid var(--border);border-radius:12px;min-width:260px;font-size:18px}
+    button{border:1px solid var(--border);background:var(--blue);color:#fff;padding:10px 14px;border-radius:12px;font-weight:700;cursor:pointer}
+    button.secondary{background:#fff;color:var(--blue-700);border-color:var(--blue-700)}
+    select{padding:8px 10px;border-radius:10px;border:1px solid var(--border)}
+    .surface{margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:16px;background:#fff}
+    .caption{color:var(--muted);font-size:14px;margin-top:6px}
+
+    /* Chips */
+    .chip-area{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .tray{border:1px dashed var(--border);border-radius:12px;min-height:160px;padding:10px}
+    .tray h3{margin:0 0 6px 0;font-size:14px;color:var(--muted)}
+    .chips{display:flex;flex-wrap:wrap;gap:6px}
+    .chip{width:34px;height:34px;border-radius:999px;display:grid;place-items:center;font-weight:800;color:#fff}
+    .chip.pos{background:var(--blue)}
+    .chip.neg{background:var(--red)}
+    .center-area{margin-top:12px;border:1px solid var(--border);border-radius:12px;padding:10px}
+    .result{font-size:26px;font-weight:800;text-align:center;margin-top:6px}
+
+    .note{display:inline-block;background:var(--blue-100);color:#062a3a;border-radius:999px;padding:4px 8px;font-size:12px;margin-left:6px}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Negatives Visualizer — Chips</h1>
+    <div class="card">
+      <div class="row">
+        <label class="sr-only" for="expr">Expression</label>
+        <input id="expr" type="text" inputmode="numeric" placeholder="e.g., -3 - -5  or  -2 + 7" />
+        <button id="buildBtn">Show</button>
+        <button id="combineBtn">Combine</button>
+        <button id="resetBtn" class="secondary">Reset</button>
+        <label class="sr-only" for="speed">Speed</label>
+        <select id="speed" title="Speed">
+          <option value="800">Slow</option>
+          <option value="450" selected>Medium</option>
+          <option value="220">Fast</option>
+        </select>
+      </div>
+      <div id="ruleNote" class="caption"></div>
+
+      <div id="chipsView" class="surface" role="region" aria-label="Chips view">
+        <div class="chip-area">
+          <div class="tray" id="trayA">
+            <h3>Term A</h3>
+            <div class="chips" id="chipsA"></div>
+          </div>
+          <div class="tray" id="trayB">
+            <h3>Term B</h3>
+            <div class="chips" id="chipsB"></div>
+          </div>
+        </div>
+        <div class="center-area">
+          <div class="caption" id="chipsHint">Use for +/−. Subtraction is shown as <strong>add the opposite</strong>.</div>
+          <div class="chips" id="chipsCenter" style="margin-top:10px"></div>
+          <div class="result" id="chipsResult"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --------- Utilities ---------
+    function parseExpression(raw){
+      const s = (raw||'').replace(/\s+/g,'');
+      // Only + and - are supported here (chips model)
+      let i=0, opIndex=-1, lastOp='';
+      const isOp = c => c==='+'||c==='-';
+      while(i<s.length){
+        const c=s[i];
+        if(isOp(c)){
+          if(i===0){ i++; continue; }           // leading sign of first number
+          const prev=s[i-1];
+          if(isOp(prev)){ i++; continue; }      // sign of second number
+          opIndex=i; lastOp=c; break;           // binary operator found
+        }
+        i++;
+      }
+      if(opIndex===-1) return null;
+      const aStr=s.slice(0,opIndex), bStr=s.slice(opIndex+1);
+      if(aStr===''||bStr==='') return null;
+      const a=Number(aStr), b=Number(bStr);
+      if(Number.isNaN(a)||Number.isNaN(b)) return null;
+      return {a,b,op:lastOp};
+    }
+
+    // --------- Elements ---------
+    const exprEl = document.getElementById('expr');
+    const buildBtn = document.getElementById('buildBtn');
+    const combineBtn = document.getElementById('combineBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const speedEl = document.getElementById('speed');
+    const chipsA = document.getElementById('chipsA');
+    const chipsB = document.getElementById('chipsB');
+    const chipsCenter = document.getElementById('chipsCenter');
+    const chipsResult = document.getElementById('chipsResult');
+    const ruleNote = document.getElementById('ruleNote');
+
+    // --------- Chips helpers ---------
+    function chipEl(sign){
+      const d=document.createElement('div');
+      d.className='chip ' + (sign>0?'pos':'neg');
+      d.textContent = sign>0? '+1' : '−1';
+      return d;
+    }
+    function clearTrays(){ chipsA.innerHTML=''; chipsB.innerHTML=''; chipsCenter.innerHTML=''; chipsResult.textContent=''; ruleNote.innerHTML=''; }
+
+    function renderTrays(){
+      const p=parseExpression(exprEl.value);
+      clearTrays();
+      if(!p){ chipsResult.textContent='Enter a +/− expression like -2 + 5 or -4 - -3'; return null; }
+      let {a,b,op}=p;
+      if(op==='-'){
+        // Show: a - b = a + (-b)
+        ruleNote.innerHTML = `${a} − ${b} <span class="note">=</span> ${a} + (${ -b }) <span class="note">add the opposite</span>`;
+        b = -b;
+      }
+      // Cap per-term chips for speed
+      const cap=40; const A=Math.abs(a), B=Math.abs(b);
+      const overA=A>cap, overB=B>cap;
+      for(let i=0;i<Math.min(A,cap);i++) chipsA.appendChild(chipEl(a>=0?1:-1));
+      for(let i=0;i<Math.min(B,cap);i++) chipsB.appendChild(chipEl(b>=0?1:-1));
+      if(overA||overB){
+        const note=document.createElement('div'); note.className='caption';
+        note.textContent=`Showing first ${cap} chips per term for speed.`; chipsResult.replaceChildren(note);
+      }
+      return {a,b};
+    }
+
+    function combine(){
+      const p=parseExpression(exprEl.value); if(!p) return;
+      let {a,b,op}=p; if(op==='-'){ b=-b; op='+'; }
+      // Move chips to center
+      const moveAll = from => Array.from(from.children).forEach(ch=> chipsCenter.appendChild(ch));
+      moveAll(chipsA); moveAll(chipsB);
+
+      // Cancel pairs with animation
+      let delay=0; const step = Number(speedEl.value);
+      const pickPos = ()=> chipsCenter.querySelector('.chip.pos');
+      const pickNeg = ()=> chipsCenter.querySelector('.chip.neg');
+      function cancelOne(){
+        const P = pickPos(), N = pickNeg();
+        if(!P || !N) return false;
+        setTimeout(()=>{
+          P.style.transition=N.style.transition='transform .14s ease, opacity .14s ease';
+          P.style.transform=N.style.transform='scale(.9)';
+        }, delay);
+        setTimeout(()=>{ P.style.opacity=N.style.opacity='0'; }, delay+120);
+        setTimeout(()=>{ P.remove(); N.remove(); }, delay+260);
+        delay += Math.max(160, step);
+        return true;
+      }
+      while(cancelOne()){}
+
+      const sum = a + b;
+      setTimeout(()=>{
+        chipsResult.textContent = `Result: ${sum}`;
+        chipsCenter.innerHTML='';
+        const remaining=Math.abs(sum);
+        for(let i=0;i<Math.min(remaining,100);i++) chipsCenter.appendChild(chipEl(sum>=0?1:-1));
+      }, delay+200);
+    }
+
+    // --------- Wire up ---------
+    buildBtn.addEventListener('click', ()=>{ renderTrays(); });
+    combineBtn.addEventListener('click', ()=>{ if(renderTrays()) combine(); });
+    resetBtn.addEventListener('click', ()=>{ exprEl.value=''; clearTrays(); });
+    exprEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ if(renderTrays()) combine(); } });
+
+    // Defaults
+    exprEl.value='-3 - -5';
+    renderTrays();
+  </script>
+</body>
+</html>
